@@ -53,6 +53,12 @@ type Record struct {
 	Caller     Caller
 }
 
+// Formatter interface defines the method that a log formatter must implement.
+// A formatter is responsible for formatting log records into a specific output format.
+type Formatter interface {
+	FormatMessage(record Record) ([]byte, error)
+}
+
 // Handler interface defines the methods that a log handler must implement.
 // A handler is responsible for processing log records and outputting them to a specific destination.
 type Handler interface {
