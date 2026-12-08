@@ -1,4 +1,4 @@
-// Copyright 2025 Codnect
+// Copyright 2026 Codnect
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -14,53 +14,56 @@
 
 package logy
 
-import "strings"
+import (
+	"net/url"
+	"strings"
+)
 
-// Caller represents the caller information of a log entry.
+// Caller describes the source location of a log call.
 type Caller struct {
-	// defined indicates whether the caller information is defined.
-	defined bool
-	// file is the file name where the log entry was created.
-	file string
-	// line is the line number in the file where the log entry was created.
-	line int
-	// function is the name of the function where the log entry was created.
+	defined  bool
+	file     string
+	line     int
 	function string
 }
 
-// Defined method returns whether the caller information is defined.
+// Defined reports whether caller information is available.
 func (c Caller) Defined() bool {
 	return c.defined
 }
 
-// Name method returns the name of the function.
-func (c Caller) Name() string {
+// Function returns the calling function name, including its receiver,
+// without the package path.
+// It returns an empty string if caller information is not available.
+func (c Caller) Function() string {
 	if !c.defined {
 		return ""
 	}
 
-	lastDot := strings.LastIndexByte(c.function, '.')
-
-	if lastDot < 0 {
-		lastDot = 0
-	} else {
-		lastDot = lastDot + 1
+	slash := strings.LastIndexByte(c.function, '/')
+	if dot := strings.IndexByte(c.function[slash+1:], '.'); dot >= 0 {
+		return c.function[slash+1+dot+1:]
 	}
 
-	return c.function[lastDot:]
+	return c.function
 }
 
-// File method returns the name of the file.
+// File returns the base name of the source file.
+// It returns an empty string if caller information is not available.
 func (c Caller) File() string {
 	if !c.defined {
 		return ""
 	}
 
-	lastSlash := strings.LastIndexByte(c.file, '/')
-	return c.file[lastSlash+1:]
+	if i := strings.LastIndexByte(c.file, '/'); i >= 0 {
+		return c.file[i+1:]
+	}
+
+	return c.file
 }
 
-// Line method returns the line number in the file.
+// Line returns the source line number.
+// It returns -1 if caller information is not available.
 func (c Caller) Line() int {
 	if !c.defined {
 		return -1
@@ -69,38 +72,56 @@ func (c Caller) Line() int {
 	return c.line
 }
 
-// Package method returns the package name of the function.
+// Package returns the fully qualified package path of the calling function.
+// It returns an empty string if caller information is not available.
 func (c Caller) Package() string {
 	if !c.defined {
 		return ""
 	}
 
-	lastSlash := strings.LastIndexByte(c.function, '/')
-
-	if lastSlash < 0 {
-		lastSlash = 0
-	}
-
-	lastDot := strings.IndexByte(c.function[lastSlash:], '.') + lastSlash
-
-	if lastDot == -1 {
-		return c.function
-	}
-
-	return c.function[:lastDot]
+	return packageOf(c.function)
 }
 
-// Path method returns the path of the file without the file name.
-func (c Caller) Path() string {
+// packageOf extracts the import path from a fully qualified function name
+// such as "go.codnect.io/logy.(*Logger).Info".
+func packageOf(function string) string {
+	slash := strings.LastIndexByte(function, '/')
+	pkg := function
+
+	if dot := strings.IndexByte(function[slash+1:], '.'); dot >= 0 {
+		pkg = function[:slash+1+dot]
+	}
+
+	return unescapePackagePath(pkg)
+}
+
+// unescapePackagePath reverses the escaping that the linker applies to
+// import paths in function names. Dots in the last path element, and a
+// few other characters, appear as %xx: the function name of
+// gopkg.in/yaml.v3's Marshal is "gopkg.in/yaml%2ev3.Marshal".
+func unescapePackagePath(path string) string {
+	if !strings.Contains(path, "%") {
+		return path
+	}
+
+	if unescaped, err := url.PathUnescape(path); err == nil {
+		return unescaped
+	}
+
+	return path
+}
+
+// Dir returns the directory containing the source file.
+// It returns an empty string if caller information is not available
+// or the source file does not contain a directory path.
+func (c Caller) Dir() string {
 	if !c.defined {
 		return ""
 	}
 
-	lastSlash := strings.LastIndexByte(c.file, '/')
-
-	if lastSlash == -1 {
-		return c.file
+	if i := strings.LastIndexByte(c.file, '/'); i >= 0 {
+		return c.file[:i]
 	}
 
-	return c.file[:lastSlash]
+	return ""
 }
