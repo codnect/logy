@@ -1,0 +1,6 @@
+blank_issues_enabled: false
+
+contact_links:
+  - name: Documentation and Usage
+    url: https://github.com/codnect/logy#readme
+    about: Read the documentation and usage examples before opening an issue.
