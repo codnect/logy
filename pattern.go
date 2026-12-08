@@ -87,6 +87,10 @@ const (
 	verbFullMessage
 	verbError
 	verbStackTrace
+	verbContextValues
+	verbContextValue
+	verbContextEntries
+	verbContextEntry
 	verbCallerFile
 	verbCallerLine
 	verbCallerFunction
@@ -111,6 +115,8 @@ type patternSegment struct {
 //	%m        message followed by the error and stack trace, if any
 //	%e        the error, if any, on a new line as "Type: text"
 //	%T        stack trace, if available
+//	%x        all contextual field values as "v1, v2", or %x{key} for one value
+//	%X        all contextual fields as "k1=v1, k2=v2", or %X{key} for "key=value"
 //	%F        caller file
 //	%L        caller line
 //	%M        caller function
@@ -126,9 +132,10 @@ type patternSegment struct {
 // The pattern is parsed once, so formatting a record does no pattern
 // parsing work. A PatternFormatter is safe for concurrent use.
 type PatternFormatter struct {
-	segments  []patternSegment
-	color     bool
-	noPadding bool
+	segments   []patternSegment
+	color      bool
+	noPadding  bool
+	hasContext bool
 }
 
 // NewPatternFormatter creates a PatternFormatter from opts.
@@ -140,11 +147,19 @@ func NewPatternFormatter(opts PatternOptions) *PatternFormatter {
 	}
 
 	segments := parsePattern(pattern)
+	hasContext := false
+	for _, seg := range segments {
+		switch seg.verb {
+		case verbContextValues, verbContextValue, verbContextEntries, verbContextEntry:
+			hasContext = true
+		}
+	}
 
 	return &PatternFormatter{
-		segments:  segments,
-		color:     opts.Color,
-		noPadding: opts.NoPadding,
+		segments:   segments,
+		color:      opts.Color,
+		noPadding:  opts.NoPadding,
+		hasContext: hasContext,
 	}
 }
 
@@ -233,6 +248,38 @@ func parsePattern(pattern string) []patternSegment {
 		case 'T':
 			add(verbStackTrace, "")
 
+		case 'x':
+			key := ""
+			if i+1 < len(pattern) && pattern[i+1] == '{' {
+				end := strings.IndexByte(pattern[i+2:], '}')
+				if end >= 0 {
+					key = pattern[i+2 : i+2+end]
+					i += end + 2
+				}
+			}
+
+			if key != "" {
+				add(verbContextValue, key)
+			} else {
+				add(verbContextValues, "")
+			}
+
+		case 'X':
+			key := ""
+			if i+1 < len(pattern) && pattern[i+1] == '{' {
+				end := strings.IndexByte(pattern[i+2:], '}')
+				if end >= 0 {
+					key = pattern[i+2 : i+2+end]
+					i += end + 2
+				}
+			}
+
+			if key != "" {
+				add(verbContextEntry, key)
+			} else {
+				add(verbContextEntries, "")
+			}
+
 		case 'F':
 			add(verbCallerFile, "")
 
@@ -282,6 +329,10 @@ func (p *PatternFormatter) Format(
 
 // appendRecord renders the record into buf without copying.
 func (p *PatternFormatter) appendRecord(ctx context.Context, buf *buffer, record Record) {
+	var cf *ContextFields
+	if p.hasContext && ctx != nil {
+		cf = ContextFieldsFrom(ctx)
+	}
 
 	for _, segment := range p.segments {
 		switch segment.verb {
@@ -330,6 +381,24 @@ func (p *PatternFormatter) appendRecord(ctx context.Context, buf *buffer, record
 		case verbStackTrace:
 			appendStackTrace(buf, record.StackTrace)
 
+		case verbContextValues:
+			appendContextFieldsText(buf, cf, false)
+
+		case verbContextValue:
+			if field, ok := cf.Field(segment.text); ok {
+				buf.AppendString(field.textValue)
+			}
+
+		case verbContextEntries:
+			appendContextFieldsText(buf, cf, true)
+
+		case verbContextEntry:
+			if field, ok := cf.Field(segment.text); ok {
+				buf.AppendString(field.key)
+				buf.AppendByte('=')
+				buf.AppendString(field.textValue)
+			}
+
 		case verbCallerFile:
 			if record.Caller.Defined() {
 				buf.AppendString(record.Caller.File())
@@ -348,6 +417,25 @@ func (p *PatternFormatter) appendRecord(ctx context.Context, buf *buffer, record
 		case verbCallerLocation:
 			appendCallerLocation(buf, record.Caller)
 		}
+	}
+}
+
+// appendContextFieldsText writes all fields in cf separated by ", ".
+// When withKeys is true each entry is written as "key=value".
+func appendContextFieldsText(buf *buffer, cf *ContextFields, withKeys bool) {
+	if cf == nil || len(cf.fields) == 0 {
+		return
+	}
+
+	for i, field := range cf.fields {
+		if i > 0 {
+			buf.AppendString(", ")
+		}
+		if withKeys {
+			buf.AppendString(field.key)
+			buf.AppendByte('=')
+		}
+		buf.AppendString(field.textValue)
 	}
 }
 

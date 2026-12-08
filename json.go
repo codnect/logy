@@ -46,6 +46,9 @@ const (
 
 	// CallerKey identifies the caller information.
 	CallerKey = "caller"
+
+	// ContextKey identifies the contextual fields carried by context.Context.
+	ContextKey = "context"
 )
 
 // Default keys of the caller object.
@@ -88,6 +91,10 @@ type JSONOptions struct {
 	// to leave out of the output.
 	ExcludedKeys []string `json:"excluded-keys" yaml:"excluded-keys"`
 
+	// ExcludedContextKeys lists contextual field keys (added via WithValue or
+	// WithValues) to leave out of the context object.
+	ExcludedContextKeys []string `json:"excluded-context-keys" yaml:"excluded-context-keys"`
+
 	// KeyOverrides renames default keys, for example
 	// {LevelKey: "severity"}.
 	KeyOverrides map[string]string `json:"key-overrides" yaml:"key-overrides"`
@@ -121,6 +128,10 @@ type JSONFormatter struct {
 	errorKey      []byte
 	stackTraceKey []byte
 	callerKey     []byte
+	contextKey    []byte
+
+	// excludedContext holds context field keys to omit, or nil when none.
+	excludedContext map[string]struct{}
 
 	// additional contains pre-encoded additional fields without
 	// the surrounding object braces.
@@ -140,6 +151,7 @@ func NewJSONFormatter(opts JSONOptions) (*JSONFormatter, error) {
 		ErrorKey,
 		StackTraceKey,
 		CallerKey,
+		ContextKey,
 	}
 
 	known := make(map[string]struct{}, len(keys))
@@ -241,15 +253,25 @@ func NewJSONFormatter(opts JSONOptions) (*JSONFormatter, error) {
 		return nil, err
 	}
 
+	var excludedContext map[string]struct{}
+	if len(opts.ExcludedContextKeys) > 0 {
+		excludedContext = make(map[string]struct{}, len(opts.ExcludedContextKeys))
+		for _, key := range opts.ExcludedContextKeys {
+			excludedContext[key] = struct{}{}
+		}
+	}
+
 	return &JSONFormatter{
-		timestampKey:  encoded[TimestampKey],
-		levelKey:      encoded[LevelKey],
-		loggerKey:     encoded[LoggerKey],
-		messageKey:    encoded[MessageKey],
-		errorKey:      encoded[ErrorKey],
-		stackTraceKey: encoded[StackTraceKey],
-		callerKey:     encoded[CallerKey],
-		additional:    additional,
+		timestampKey:    encoded[TimestampKey],
+		levelKey:        encoded[LevelKey],
+		loggerKey:       encoded[LoggerKey],
+		messageKey:      encoded[MessageKey],
+		errorKey:        encoded[ErrorKey],
+		stackTraceKey:   encoded[StackTraceKey],
+		callerKey:       encoded[CallerKey],
+		contextKey:      encoded[ContextKey],
+		excludedContext: excludedContext,
+		additional:      additional,
 	}, nil
 }
 
@@ -377,6 +399,12 @@ func (j *JSONFormatter) appendRecord(ctx context.Context, buf *buffer, record Re
 		appendJSONCaller(buf, record.Caller)
 	}
 
+	if j.contextKey != nil && ctx != nil {
+		if cf := ContextFieldsFrom(ctx); cf != nil && len(cf.fields) > 0 {
+			appendJSONContextFields(buf, j.contextKey, cf.fields, j.excludedContext, &first)
+		}
+	}
+
 	if len(j.additional) != 0 {
 		if !first {
 			buf.AppendByte(',')
@@ -387,6 +415,48 @@ func (j *JSONFormatter) appendRecord(ctx context.Context, buf *buffer, record Re
 
 	buf.AppendByte('}')
 	buf.AppendByte('\n')
+}
+
+// appendJSONContextFields writes non-excluded contextual fields as a nested
+// JSON object under contextKey. If every field is excluded, nothing is written.
+func appendJSONContextFields(
+	buf *buffer,
+	contextKey []byte,
+	fields []Field,
+	excluded map[string]struct{},
+	first *bool,
+) {
+	if excluded == nil {
+		appendJSONKey(buf, contextKey, first)
+		buf.AppendByte('{')
+		for i, field := range fields {
+			if i > 0 {
+				buf.AppendByte(',')
+			}
+			buf.Append(field.jsonBytes)
+		}
+		buf.AppendByte('}')
+		return
+	}
+
+	opened := false
+	for _, field := range fields {
+		if _, skip := excluded[field.key]; skip {
+			continue
+		}
+		if !opened {
+			appendJSONKey(buf, contextKey, first)
+			buf.AppendByte('{')
+			opened = true
+		} else {
+			buf.AppendByte(',')
+		}
+		buf.Append(field.jsonBytes)
+	}
+
+	if opened {
+		buf.AppendByte('}')
+	}
 }
 
 // appendJSONTimestamp writes the timestamp as an RFC3339Nano string.
