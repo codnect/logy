@@ -61,7 +61,9 @@ func DefaultConfig() *Config {
 	return &Config{
 		Level:         LevelInfo,
 		IncludeCaller: false,
-		Handlers:      map[string]any{},
+		Handlers: map[string]any{
+			ConsoleHandlerName: DefaultConsoleOptions(),
+		},
 	}
 }
 
