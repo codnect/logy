@@ -39,6 +39,7 @@ const (
 // IsValid reports whether m is a supported color mode.
 func (m ColorMode) IsValid() bool { return m >= ColorAuto && m <= ColorNever }
 
+// String returns auto, always, or never, or ColorMode(n) for an invalid mode.
 func (m ColorMode) String() string {
 	switch m {
 	case ColorAuto:
@@ -214,6 +215,8 @@ func (c logColor) String() string {
 // supportsColor detects ANSI color support.
 func supportsColor() bool { return supportsColorFor(os.Stdout) }
 
+// supportsColorFor checks the selected stream and terminal environment.
+// NO_COLOR takes precedence over FORCE_COLOR and terminal capability hints.
 func supportsColorFor(file *os.File) bool {
 	if _, exists := os.LookupEnv(envNoColor); exists {
 		return false

@@ -255,6 +255,8 @@ func newLogger(name string, level Level, parent *Logger) *Logger {
 	return logger
 }
 
+// createChildLogger creates and attaches a child to l. Logger creation is
+// serialized by loggerCacheMu, and l.mu protects the children map.
 func (l *Logger) createChildLogger(name string) *Logger {
 	defer l.mu.Unlock()
 	l.mu.Lock()
@@ -264,6 +266,7 @@ func (l *Logger) createChildLogger(name string) *Logger {
 	return logger
 }
 
+// getChildLogger looks up a child under a read lock and reports whether it exists.
 func (l *Logger) getChildLogger(name string) (*Logger, bool) {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
@@ -318,6 +321,8 @@ func (l *Logger) applyConfig(cfg *Config) {
 	}
 }
 
+// applyHandlerConfig resolves local and inherited handler routing for l
+// without changing its level. Parent routing must already be up to date.
 func (l *Logger) applyHandlerConfig(cfg *Config) {
 	if l.parent == nil {
 		l.prepareHandlers(sortedKeys(cfg.Handlers), false)

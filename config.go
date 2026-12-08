@@ -47,13 +47,18 @@ type Config struct {
 	// Handlers contains handler-specific configuration options by name.
 	Handlers map[string]any `json:"handlers" yaml:"handlers"`
 
+	// Package overrides levels and handler routing by fully qualified logger name.
 	Package map[string]*PackageConfig `json:"package" yaml:"package"`
 }
 
+// PackageConfig overrides logging options for a logger and its descendants.
 type PackageConfig struct {
-	Level             Level    `json:"level" yaml:"level"`
-	UseParentHandlers bool     `json:"use-parent-handlers" yaml:"use-parent-handlers"`
-	Handlers          []string `json:"handlers" yaml:"handlers"`
+	// Level sets this logger's severity threshold. Zero inherits from its parent.
+	Level Level `json:"level" yaml:"level"`
+	// UseParentHandlers adds the parent's handlers to a non-empty Handlers list.
+	UseParentHandlers bool `json:"use-parent-handlers" yaml:"use-parent-handlers"`
+	// Handlers selects registered handlers by name. An empty list inherits the parent's.
+	Handlers []string `json:"handlers" yaml:"handlers"`
 }
 
 // DefaultConfig returns a new configuration with default logging options.

@@ -45,6 +45,8 @@ var (
 	processName = defaultProcessName()
 )
 
+// defaultProcessName returns the executable base name, or an empty string
+// when the process argument list does not provide one.
 func defaultProcessName() string {
 	if len(os.Args) == 0 || os.Args[0] == "" {
 		return ""

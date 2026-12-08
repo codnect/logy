@@ -93,6 +93,8 @@ type ConsoleOptions struct {
 	Enabled bool `json:"enabled" yaml:"enabled"`
 	// Target is where records are written. Zero means TargetStdout.
 	Target Target `json:"target" yaml:"target"`
+	// Format is the text pattern used when JSON output is disabled.
+	// An empty pattern uses DefaultPatternFormat.
 	Format string `json:"format" yaml:"format"`
 	// JSON configures the JSON output, used when JSON.Enabled is true.
 	JSON JSONOptions `json:"json" yaml:"json"`
@@ -259,6 +261,8 @@ func (c *ConsoleHandler) Handle(ctx context.Context, record Record) error {
 	return err
 }
 
+// consoleSupportsColor resolves the configured color mode for writer.
+// NO_COLOR disables every mode; automatic detection applies only in ColorAuto.
 func consoleSupportsColor(writer io.Writer, mode ColorMode) bool {
 	if _, exists := os.LookupEnv(envNoColor); exists {
 		return false
