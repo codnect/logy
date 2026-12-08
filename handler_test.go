@@ -16,10 +16,11 @@ package logy
 
 import (
 	"context"
-
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type AnyHandlerOptions struct {
@@ -156,9 +157,7 @@ func TestRegister(t *testing.T) {
 				handlerMu.RUnlock()
 
 				assert.Equal(t, hadPrevious, exists)
-				if hadPrevious {
-					assert.Same(t, previous.handler, current.handler)
-				}
+				assert.Same(t, previous.handler, current.handler)
 				return
 			}
 
@@ -310,6 +309,37 @@ type closerHandler struct {
 func (h *closerHandler) Close() error {
 	h.closed = true
 	return h.closeErr
+}
+
+func TestClose(t *testing.T) {
+	resetConfig(t)
+
+	okCloser := &closerHandler{}
+	errCloser := &closerHandler{closeErr: errors.New("close failed")}
+
+	Register[AnyHandlerOptions]("closer-ok", okCloser)
+	Register[AnyHandlerOptions]("closer-err", errCloser)
+	t.Cleanup(func() {
+		handlerMu.Lock()
+		delete(handlers, "closer-ok")
+		delete(handlers, "closer-err")
+		handlerMu.Unlock()
+	})
+
+	fileOpts := DefaultFileOptions()
+	fileOpts.Enabled = true
+	fileOpts.FilePath = t.TempDir()
+	require.NoError(t, LoadConfig(&Config{Handlers: map[string]any{FileHandlerName: fileOpts}}))
+
+	err := Close()
+	require.ErrorContains(t, err, "close failed")
+	assert.True(t, okCloser.closed)
+	assert.True(t, errCloser.closed)
+
+	handlerMu.RLock()
+	fileHandler := handlers[FileHandlerName].handler.(*FileHandler)
+	handlerMu.RUnlock()
+	assert.False(t, fileHandler.IsLoggable(Record{Level: LevelError}))
 }
 
 func TestLoadConfigRejectsNilInterfaceOptions(t *testing.T) {

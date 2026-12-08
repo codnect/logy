@@ -89,6 +89,7 @@ type ConfigurableHandler[C any] interface {
 
 func init() {
 	register[ConsoleOptions](ConsoleHandlerName, NewConsoleHandler(DefaultConsoleOptions()))
+	register[FileOptions](FileHandlerName, NewFileHandler(DefaultFileOptions()))
 
 	if err := LoadConfig(DefaultConfig()); err != nil {
 		panic("logy: failed to load default config: " + err.Error())
