@@ -61,7 +61,7 @@ func (l Level) IsValid() bool {
 }
 
 // String returns the upper-case name of the level, such as "INFO".
-// Undefined values are rendered as "Level(n)".
+// Undefined values are rendered as "unknown level n".
 func (l Level) String() string {
 	switch l {
 	case LevelError:
