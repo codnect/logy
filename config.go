@@ -63,6 +63,7 @@ func DefaultConfig() *Config {
 		IncludeCaller: false,
 		Handlers: map[string]any{
 			ConsoleHandlerName: DefaultConsoleOptions(),
+			FileHandlerName:    DefaultFileOptions(),
 		},
 	}
 }

@@ -27,6 +27,24 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
+func TestDefaultConfig_AppliedOnInit(t *testing.T) {
+	// when
+	active := rootLogger.activeHandlers()
+
+	// then
+	handlerMu.RLock()
+	console := handlers[ConsoleHandlerName].handler
+	file := handlers[FileHandlerName].handler
+	handlerMu.RUnlock()
+
+	assert.True(t, active.contains(console))
+	assert.True(t, active.contains(file))
+	assert.True(t, console.IsLoggable(Record{Level: LevelTrace}))
+	assert.False(t, file.IsLoggable(Record{Level: LevelInfo}))
+	assert.Equal(t, LevelInfo, rootLogger.Level())
+	assert.False(t, Named("logy-test/defaults").Enabled(LevelDebug))
+}
+
 func TestLoadConfig(t *testing.T) {
 	enabled := AnyHandlerOptions{Enabled: true}
 
@@ -149,7 +167,7 @@ func TestLoadConfig_NilAndEmptyHandlers(t *testing.T) {
 		{
 			name:         "nil keeps the current handlers",
 			handlers:     nil,
-			wantHandlers: []string{ConsoleHandlerName},
+			wantHandlers: []string{ConsoleHandlerName, FileHandlerName},
 		},
 		{
 			name:         "empty removes all handlers",
