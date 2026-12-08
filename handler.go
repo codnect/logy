@@ -1,4 +1,4 @@
-// Copyright 2025 Codnect
+// Copyright 2026 Codnect
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -14,74 +14,25 @@
 
 package logy
 
-import (
-	"context"
-	"sync"
-	"time"
-)
+import "context"
 
-// Predefined handler names.
-// They are reserved and cannot be used for custom handlers.
-const (
-	// ConsoleHandlerName represents the console handler name.
-	ConsoleHandlerName = "console"
-	// FileHandlerName represents the file handler name.
-	FileHandlerName = "file"
-	// SyslogHandlerName represents the syslog handler name.
-	SyslogHandlerName = "syslog"
-)
-
-var (
-	// handlers map stores the registered handlers.
-	handlers = map[string]Handler{}
-	// handlerMu is a mutex to protect the handler map.
-	handlerMu sync.RWMutex
-)
-
-// Record struct represents a log record.
-// It contains information about the log event such as time, level, message, context,
-// logger name, stack trace, error and caller.
-// It is used by handlers to process and format log messages.
-type Record struct {
-	Time       time.Time
-	Level      Level
-	Message    string
-	Context    context.Context
-	LoggerName string
-	StackTrace string
-	Error      error
-	Caller     Caller
-}
-
-// Handler interface defines the methods that a log handler must implement.
-// A handler is responsible for processing log records and outputting them to a specific destination.
+// Handler processes log records.
 type Handler interface {
-	// Handle method processes a log record.
-	Handle(record Record) error
-	// SetLevel method sets the minimum log level for the handler.
-	SetLevel(level Level)
-	// Level method returns the current log level of the handler.
-	Level() Level
-	// SetEnabled method enables or disables the handler.
-	SetEnabled(enabled bool)
-	// IsEnabled method returns whether the handler is enabled.
-	IsEnabled() bool
-	// IsLoggable method checks whether the log record should be logged based on the handler's level and enabled status.
+	// IsLoggable reports whether the record should be handled.
 	IsLoggable(record Record) bool
+
+	// Handle processes a log record.
+	Handle(ctx context.Context, record Record) error
 }
 
-// Register function registers a custom log handler with the given name.
-func Register(name string, handler Handler) {
-	handlerMu.Lock()
-	defer handlerMu.Unlock()
+// ConfigurableHandler is a Handler that can be configured with options of
+// type C.
+type ConfigurableHandler[C any] interface {
+	Handler
 
-	if name == ConsoleHandlerName || name == FileHandlerName || name == SyslogHandlerName {
-		panic("logy: 'console', 'file' and 'syslog' handler names are reserved and cannot be registered")
-	}
-
-	if handler == nil {
-		panic("logy: nil handler")
-	}
-
-	handlers[name] = handler
+	// Configure applies the given options to the handler. On error it must leave
+	// the previous state unchanged. Previously accepted options must remain valid
+	// for rollback. A handler that LoadConfig has not configured before is not
+	// rolled back if another handler fails.
+	Configure(opts C) error
 }
