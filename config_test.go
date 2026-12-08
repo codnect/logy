@@ -17,13 +17,14 @@ package logy
 import (
 	"bytes"
 	"context"
-
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.yaml.in/yaml/v3"
 )
 
 func TestLoadConfig(t *testing.T) {
@@ -137,6 +138,273 @@ func TestLoadConfig(t *testing.T) {
 			assert.Equal(t, tc.wantRootLevel, rootLogger.Level())
 		})
 	}
+}
+
+func TestLoadConfig_NilAndEmptyHandlers(t *testing.T) {
+	testCases := []struct {
+		name         string
+		handlers     map[string]any
+		wantHandlers []string
+	}{
+		{
+			name:         "nil keeps the current handlers",
+			handlers:     nil,
+			wantHandlers: []string{ConsoleHandlerName},
+		},
+		{
+			name:         "empty removes all handlers",
+			handlers:     map[string]any{},
+			wantHandlers: []string{},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			// given
+			resetConfig(t)
+			require.NoError(t, LoadConfig(DefaultConfig()))
+			existing := Named("config-removal/existing")
+
+			// when
+			err := LoadConfig(&Config{Level: LevelWarn, Handlers: tc.handlers})
+
+			// then
+			require.NoError(t, err)
+			assert.Equal(t, LevelWarn, rootLogger.Level())
+
+			configMu.RLock()
+			assert.Equal(t, tc.wantHandlers, sortedKeys(config.Handlers))
+			configMu.RUnlock()
+
+			assert.Len(t, rootLogger.activeHandlers(), len(tc.wantHandlers))
+			assert.Len(t, existing.activeHandlers(), len(tc.wantHandlers))
+			assert.Len(t, Named("config-removal/new").activeHandlers(), len(tc.wantHandlers))
+		})
+	}
+}
+
+func TestLoadConfig_Package(t *testing.T) {
+	testCases := []struct {
+		name         string
+		loggerName   string
+		packages     map[string]*PackageConfig
+		wantLevel    Level
+		wantMessages []string
+	}{
+		{
+			name:         "no package config inherits root",
+			loggerName:   "logy-test/none/child",
+			wantLevel:    LevelWarn,
+			wantMessages: []string{"warn"},
+		},
+		{
+			name:       "package level is applied",
+			loggerName: "logy-test/level",
+			packages: map[string]*PackageConfig{
+				"logy-test/level": {Level: LevelDebug},
+			},
+			wantLevel:    LevelDebug,
+			wantMessages: []string{"warn", "debug"},
+		},
+		{
+			name:       "package level is inherited by children",
+			loggerName: "logy-test/parent/child",
+			packages: map[string]*PackageConfig{
+				"logy-test/parent": {Level: LevelError},
+			},
+			wantLevel:    LevelError,
+			wantMessages: []string{},
+		},
+		{
+			name:       "package handlers without parent handlers",
+			loggerName: "logy-test/own",
+			packages: map[string]*PackageConfig{
+				"logy-test/own": {Level: LevelDebug, Handlers: []string{ConsoleHandlerName}},
+			},
+			wantLevel:    LevelDebug,
+			wantMessages: []string{},
+		},
+		{
+			name:       "package handlers with parent handlers",
+			loggerName: "logy-test/both",
+			packages: map[string]*PackageConfig{
+				"logy-test/both": {
+					Level:             LevelDebug,
+					Handlers:          []string{ConsoleHandlerName},
+					UseParentHandlers: true,
+				},
+			},
+			wantLevel:    LevelDebug,
+			wantMessages: []string{"warn", "debug"},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			// given
+			handler := &AnyHandler{}
+			registerTestHandler(t, "test-handler", handler)
+
+			// the logger exists before the config is loaded
+			logger := Named(tc.loggerName)
+
+			err := LoadConfig(&Config{
+				Level: LevelWarn,
+				Handlers: map[string]any{
+					"test-handler":     AnyHandlerOptions{Enabled: true},
+					ConsoleHandlerName: ConsoleOptions{Enabled: false},
+				},
+				Package: tc.packages,
+			})
+			assert.NoError(t, err)
+
+			// when
+			logger.Warn("warn")
+			logger.Debug("debug")
+
+			// then
+			assert.Equal(t, tc.wantLevel, logger.Level())
+			assert.Equal(t, tc.wantMessages, handler.messages())
+		})
+	}
+}
+
+func TestLoadConfig_Decoded(t *testing.T) {
+	testCases := []struct {
+		name        string
+		decode      func(data string, cfg *Config) error
+		data        string
+		wantErr     bool
+		wantLevel   Level
+		wantConsole ConsoleOptions
+	}{
+		{
+			name: "JSON",
+			decode: func(data string, cfg *Config) error {
+				return json.Unmarshal([]byte(data), cfg)
+			},
+			data: `{
+				"level": "WARN",
+				"handlers": {
+					"console": {"target": "stderr", "level": "DEBUG"}
+				}
+			}`,
+			wantLevel: LevelWarn,
+			wantConsole: func() ConsoleOptions {
+				opts := DefaultConsoleOptions()
+				opts.Target = TargetStderr
+				opts.Level = LevelDebug
+				return opts
+			}(),
+		},
+		{
+			name: "YAML",
+			decode: func(data string, cfg *Config) error {
+				return yaml.Unmarshal([]byte(data), cfg)
+			},
+			data: `
+level: ERROR
+handlers:
+  console:
+    enabled: false
+    json:
+      enabled: true
+      excluded-keys: [timestamp]
+`,
+			wantLevel: LevelError,
+			wantConsole: func() ConsoleOptions {
+				opts := DefaultConsoleOptions()
+				opts.Enabled = false
+				opts.JSON.Enabled = true
+				opts.JSON.ExcludedKeys = []string{TimestampKey}
+				return opts
+			}(),
+		},
+		{
+			name: "unknown handler field",
+			decode: func(data string, cfg *Config) error {
+				return yaml.Unmarshal([]byte(data), cfg)
+			},
+			data: `
+handlers:
+  console:
+    targt: stderr
+`,
+			wantErr:     true,
+			wantLevel:   LevelInfo,
+			wantConsole: DefaultConsoleOptions(),
+		},
+		{
+			name: "invalid handler option",
+			decode: func(data string, cfg *Config) error {
+				return json.Unmarshal([]byte(data), cfg)
+			},
+			data:        `{"handlers": {"console": {"target": "printer"}}}`,
+			wantErr:     true,
+			wantLevel:   LevelInfo,
+			wantConsole: DefaultConsoleOptions(),
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			// given
+			resetConfig(t)
+
+			var cfg Config
+			assert.NoError(t, tc.decode(tc.data, &cfg))
+
+			// when
+			err := LoadConfig(&cfg)
+
+			// then
+			if tc.wantErr {
+				assert.Error(t, err)
+			} else {
+				assert.NoError(t, err)
+			}
+
+			configMu.RLock()
+			defer configMu.RUnlock()
+
+			assert.Equal(t, tc.wantLevel, config.Level)
+			assert.Equal(t, tc.wantConsole, config.Handlers[ConsoleHandlerName])
+		})
+	}
+}
+
+func TestLoadConfig_DecodedDoesNotChangeCurrentOptions(t *testing.T) {
+	// given
+	resetConfig(t)
+
+	current := DefaultConsoleOptions()
+	current.JSON.KeyOverrides = map[string]string{LevelKey: "severity"}
+	current.JSON.ExcludedKeys = []string{TimestampKey}
+	assert.NoError(t, LoadConfig(&Config{Handlers: map[string]any{ConsoleHandlerName: current}}))
+
+	// when
+	err := LoadConfig(&Config{
+		Handlers: map[string]any{
+			ConsoleHandlerName: map[string]any{
+				"json": map[string]any{
+					"key-overrides": map[string]any{MessageKey: "msg"},
+					"excluded-keys": []any{CallerKey},
+				},
+			},
+		},
+	})
+
+	// then
+	assert.NoError(t, err)
+	assert.Equal(t, map[string]string{LevelKey: "severity"}, current.JSON.KeyOverrides)
+	assert.Equal(t, []string{TimestampKey}, current.JSON.ExcludedKeys)
+
+	configMu.RLock()
+	defer configMu.RUnlock()
+
+	decoded := config.Handlers[ConsoleHandlerName].(ConsoleOptions)
+	assert.Equal(t, map[string]string{LevelKey: "severity", MessageKey: "msg"}, decoded.JSON.KeyOverrides)
+	assert.Equal(t, []string{CallerKey}, decoded.JSON.ExcludedKeys)
 }
 
 type rollbackOptions struct{ Value int }
@@ -481,6 +749,35 @@ func TestLoadConfig_HandlerNameNormalizationAndPackageValidation(t *testing.T) {
 			assert.Error(t, err)
 		})
 	}
+}
+
+func TestLoadConfig_NestedAdditionalFieldsDoesNotMutateBase(t *testing.T) {
+	resetConfig(t)
+
+	current := DefaultConsoleOptions()
+	current.JSON.Enabled = true
+	current.JSON.AdditionalFields = map[string]any{
+		"nested": map[string]any{"a": 1},
+		"tags":   []any{"v1"},
+	}
+	require.NoError(t, LoadConfig(&Config{Handlers: map[string]any{ConsoleHandlerName: current}}))
+
+	err := LoadConfig(&Config{
+		Handlers: map[string]any{
+			ConsoleHandlerName: map[string]any{
+				"json": map[string]any{
+					"additional-fields": map[string]any{
+						"nested": map[string]any{"b": 2},
+					},
+				},
+			},
+		},
+	})
+	require.NoError(t, err)
+
+	// The original caller map must remain untouched.
+	assert.Equal(t, map[string]any{"a": 1}, current.JSON.AdditionalFields["nested"])
+	assert.Equal(t, []any{"v1"}, current.JSON.AdditionalFields["tags"])
 }
 
 func TestDecodeOptions_MapInsidePointerDoesNotMutateBase(t *testing.T) {

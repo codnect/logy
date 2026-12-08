@@ -17,7 +17,7 @@ package logy
 import (
 	"context"
 	"errors"
-
+	"fmt"
 	"github.com/stretchr/testify/require"
 	"strings"
 	"testing"
@@ -114,7 +114,8 @@ func TestLogger_Message(t *testing.T) {
 
 			err := LoadConfig(&Config{
 				Handlers: map[string]any{
-					"test-handler": AnyHandlerOptions{Enabled: true},
+					"test-handler":     AnyHandlerOptions{Enabled: true},
+					ConsoleHandlerName: ConsoleOptions{Enabled: false},
 				},
 			})
 			assert.NoError(t, err)
@@ -180,7 +181,8 @@ func setupTestLogger(t *testing.T, level Level, includeCaller bool) *AnyHandler 
 		Level:         level,
 		IncludeCaller: includeCaller,
 		Handlers: map[string]any{
-			"test-handler": AnyHandlerOptions{Enabled: true},
+			"test-handler":     AnyHandlerOptions{Enabled: true},
+			ConsoleHandlerName: ConsoleOptions{Enabled: false},
 		},
 	})
 	assert.NoError(t, err)
@@ -641,6 +643,20 @@ func TestNamedRejectsEmptyPathSegments(t *testing.T) {
 		})
 	}
 	require.Same(t, Named("valid/service"), Named("valid/service"))
+}
+
+func TestLoggerTypedNilErrorDoesNotPanic(t *testing.T) {
+	for _, jsonOutput := range []bool{false, true} {
+		t.Run(fmt.Sprintf("json=%t", jsonOutput), func(t *testing.T) {
+			resetConfig(t)
+			opts := DefaultConsoleOptions()
+			opts.Target = TargetDiscard
+			opts.JSON.Enabled = jsonOutput
+			require.NoError(t, LoadConfig(&Config{Handlers: map[string]any{ConsoleHandlerName: opts}}))
+			var err *pointerError
+			require.NotPanics(t, func() { require.NoError(t, Named("typed-nil/error").Log(LevelError, "failed", err)) })
+		})
+	}
 }
 
 func TestNamedUnderRoot_NoShadowRootChild(t *testing.T) {
