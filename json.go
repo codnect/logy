@@ -91,8 +91,8 @@ type JSONOptions struct {
 	// to leave out of the output.
 	ExcludedKeys []string `json:"excluded-keys" yaml:"excluded-keys"`
 
-	// ExcludedContextKeys lists contextual field keys (added via WithValue or
-	// WithValues) to leave out of the context object.
+	// ExcludedContextKeys lists contextual attribute keys (added via WithAttr or
+	// WithAttrs) to leave out of the context object.
 	ExcludedContextKeys []string `json:"excluded-context-keys" yaml:"excluded-context-keys"`
 
 	// KeyOverrides renames default keys, for example
@@ -129,7 +129,7 @@ type JSONFormatter struct {
 	callerKey     []byte
 	contextKey    []byte
 
-	// excludedContext holds contextual field keys to omit, or nil when none.
+	// excludedContext holds contextual attribute keys to omit, or nil when none.
 	excludedContext map[string]struct{}
 
 	// additional contains pre-encoded additional fields without surrounding braces.
@@ -303,8 +303,8 @@ func (j *JSONFormatter) appendRecord(ctx context.Context, buf *buffer, record *R
 	}
 
 	if j.contextKey != nil && ctx != nil {
-		if cf := ContextFieldsFrom(ctx); cf != nil && len(cf.fields) > 0 {
-			appendJSONContextFields(buf, j.contextKey, cf, j.excludedContext, &first)
+		if attrs := AttrsFrom(ctx); attrs != nil && len(attrs.entries) > 0 {
+			appendJSONContextAttrs(buf, j.contextKey, attrs, j.excludedContext, &first)
 		}
 	}
 
@@ -372,27 +372,21 @@ func encodeAdditionalFields(fields map[string]any) ([]byte, error) {
 	return append([]byte(nil), buf.Bytes()...), nil
 }
 
-// appendJSONContextFields writes non-excluded contextual fields as a nested
-// JSON object under contextKey. When excluded is nil it writes the pre-joined
-// snapshot in a single copy.
-func appendJSONContextFields(
-	buf *buffer,
-	contextKey []byte,
-	cf *ContextFields,
-	excluded map[string]struct{},
-	first *bool,
-) {
+// appendJSONContextAttrs writes non-excluded contextual attributes as a nested
+// JSON object under contextKey. When excluded is nil it writes directly on
+// first use and reuses the cached snapshot on subsequent calls.
+func appendJSONContextAttrs(buf *buffer, contextKey []byte, attrs *Attrs, excluded map[string]struct{}, first *bool) {
 	if excluded == nil {
 		appendJSONKey(buf, contextKey, first)
 		buf.AppendByte('{')
-		buf.Append(cf.jsonBytes)
+		attrs.appendJSON(buf)
 		buf.AppendByte('}')
 		return
 	}
 
 	opened := false
-	for _, field := range cf.fields {
-		if _, skip := excluded[field.key]; skip {
+	for _, entry := range attrs.entries {
+		if _, skip := excluded[entry.key]; skip {
 			continue
 		}
 		if !opened {
@@ -402,7 +396,9 @@ func appendJSONContextFields(
 		} else {
 			buf.AppendByte(',')
 		}
-		buf.Append(field.jsonBytes)
+		appendJSONString(buf, entry.key)
+		buf.AppendByte(':')
+		appendJSONAny(buf, entry.value)
 	}
 
 	if opened {

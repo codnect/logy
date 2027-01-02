@@ -16,124 +16,59 @@ package logy
 
 import (
 	"context"
-	"iter"
-	"slices"
 )
 
-type contextFieldsKey struct{}
+// attrsKey is the context key type used to look up Attrs in wrapped contexts.
+type attrsKey struct{}
 
-// Field is a named contextual value carried by a context.Context.
-// Its text and JSON representations are pre-encoded when created so that
-// repeated log calls using the same context do not re-encode or allocate.
-type Field struct {
-	key       string
-	value     any
-	textValue string
-	entryText string // pre-encoded "key=value"; key and textValue slice into it
-	jsonBytes []byte // pre-encoded `"key":<json-value>`
+// attrsContextKey is the pre-boxed context key for Attrs lookups.
+var attrsContextKey any = attrsKey{}
+
+// logCtx embeds context.Context and stores Attrs inline for single-alloc
+// construction and fast type-assertion lookup.
+type logCtx struct {
+	context.Context
+	attrs Attrs
 }
 
-// Key returns the field's name.
-func (f Field) Key() string {
-	return f.key
-}
-
-// Value returns the field's original value.
-func (f Field) Value() any {
-	return f.value
-}
-
-// Text returns the pre-encoded text representation of the field's value.
-func (f Field) Text() string {
-	return f.textValue
-}
-
-// ContextFields is an immutable, ordered collection of contextual log fields.
-// Combined text and JSON snapshots are pre-joined on creation so logging all
-// fields writes a single contiguous slice without looping or allocating.
-type ContextFields struct {
-	fields      []Field
-	valuesText  string // pre-joined "v1, v2, ..."
-	entriesText string // pre-joined "k1=v1, k2=v2, ..."
-	jsonBytes   []byte // pre-joined `"k1":v1,"k2":v2,...`
-}
-
-// Field returns the field with the given key, if present.
-func (cf *ContextFields) Field(key string) (Field, bool) {
-	if cf == nil {
-		return Field{}, false
+// Value returns the attached Attrs for attrsContextKey, delegating all other
+// keys to the parent context.
+func (c *logCtx) Value(key any) any {
+	if key == attrsContextKey {
+		return &c.attrs
 	}
 
-	for _, field := range cf.fields {
-		if field.key == key {
-			return field, true
-		}
-	}
-
-	return Field{}, false
+	return c.Context.Value(key)
 }
 
-// Len returns the number of fields in cf.
-func (cf *ContextFields) Len() int {
-	if cf == nil {
-		return 0
-	}
-
-	return len(cf.fields)
-}
-
-// IsEmpty reports whether cf contains no fields.
-func (cf *ContextFields) IsEmpty() bool {
-	return cf.Len() == 0
-}
-
-// All returns an iterator over all fields in insertion order.
-func (cf *ContextFields) All() iter.Seq[Field] {
-	return func(yield func(Field) bool) {
-		if cf == nil {
-			return
-		}
-
-		for _, field := range cf.fields {
-			if !yield(field) {
-				return
-			}
-		}
-	}
-}
-
-// WithValue returns a copy of parent carrying the given contextual log field.
-// If key already exists in parent's contextual fields, its value is replaced
-// in the returned context without modifying parent.
-//
-// WithValue panics if parent is nil or key is empty.
-func WithValue(parent context.Context, key string, value any) context.Context {
+// WithAttr returns a copy of parent with key set to value, replacing any
+// existing entry in place without modifying parent. It panics if parent is
+// nil or key is empty.
+func WithAttr(parent context.Context, key string, value any) context.Context {
 	if parent == nil {
 		panic("logy: nil parent context")
 	}
 
 	if key == "" {
-		panic("logy: empty context field key")
+		panic("logy: empty attribute key")
 	}
 
-	field := newField(key, value)
-	existing := ContextFieldsFrom(parent)
+	entry := attrEntry{key: key, value: value}
+	existing := AttrsFrom(parent)
 
-	if existing == nil || len(existing.fields) == 0 {
-		return context.WithValue(parent, contextFieldsKey{}, &ContextFields{
-			fields:      []Field{field},
-			valuesText:  field.textValue,
-			entriesText: field.entryText,
-			jsonBytes:   field.jsonBytes,
-		})
+	if existing == nil || len(existing.entries) == 0 {
+		return &logCtx{
+			Context: parent,
+			attrs:   Attrs{entries: []attrEntry{entry}},
+		}
 	}
 
-	copied := make([]Field, len(existing.fields), len(existing.fields)+1)
+	copied := make([]attrEntry, len(existing.entries), len(existing.entries)+1)
 	replaced := false
 
-	for i, current := range existing.fields {
+	for i, current := range existing.entries {
 		if current.key == key {
-			copied[i] = field
+			copied[i] = entry
 			replaced = true
 		} else {
 			copied[i] = current
@@ -141,277 +76,88 @@ func WithValue(parent context.Context, key string, value any) context.Context {
 	}
 
 	if !replaced {
-		copied = append(copied, field)
-		return context.WithValue(parent, contextFieldsKey{}, appendContextField(existing, copied, field))
+		copied = append(copied, entry)
 	}
 
-	return context.WithValue(parent, contextFieldsKey{}, buildContextFields(copied))
+	return &logCtx{
+		Context: parent,
+		attrs:   Attrs{entries: copied},
+	}
 }
 
-// WithValues returns a copy of parent carrying all fields from values.
-// Keys are added in sorted order for deterministic output, and existing keys
-// in parent are replaced without modifying parent.
-//
-// WithValues panics if parent is nil or any key in values is empty.
-func WithValues(parent context.Context, values map[string]any) context.Context {
+// WithAttrs returns a copy of parent with alternating string key and value
+// pairs added in order, replacing duplicates in place. It panics if parent
+// is nil, len(keyValues) is odd, or any key is empty or not a string.
+func WithAttrs(parent context.Context, keyValues ...any) context.Context {
 	if parent == nil {
 		panic("logy: nil parent context")
 	}
 
-	if len(values) == 0 {
+	if len(keyValues)%2 != 0 {
+		panic("logy: odd number of attribute arguments")
+	}
+
+	if len(keyValues) == 0 {
 		return parent
 	}
 
-	var keyBuf [16]string
-	keys := keyBuf[:0]
-	if len(values) > len(keyBuf) {
-		keys = make([]string, 0, len(values))
-	}
+	pairCount := len(keyValues) / 2
+	existing := AttrsFrom(parent)
 
-	for key := range values {
-		if key == "" {
-			panic("logy: empty context field key")
-		}
-		keys = append(keys, key)
-	}
-	slices.Sort(keys)
-
-	existing := ContextFieldsFrom(parent)
-	var copied []Field
-	if existing != nil && len(existing.fields) > 0 {
-		copied = make([]Field, len(existing.fields), len(existing.fields)+len(keys))
-		copy(copied, existing.fields)
+	var entries []attrEntry
+	if existing == nil || len(existing.entries) == 0 {
+		entries = make([]attrEntry, 0, pairCount)
 	} else {
-		copied = make([]Field, 0, len(keys))
+		entries = make([]attrEntry, len(existing.entries), len(existing.entries)+pairCount)
+		copy(entries, existing.entries)
 	}
 
-	for _, key := range keys {
-		val := values[key]
+	for i := 0; i < len(keyValues); i += 2 {
+		key, ok := keyValues[i].(string)
+		if !ok {
+			panic("logy: attribute key must be a string")
+		}
+		if key == "" {
+			panic("logy: empty attribute key")
+		}
+
+		val := keyValues[i+1]
 		replaced := false
 
-		for i, current := range copied {
-			if current.key == key {
-				copied[i] = Field{key: key, value: val}
+		for j := range entries {
+			if entries[j].key == key {
+				entries[j].value = val
 				replaced = true
 				break
 			}
 		}
 
 		if !replaced {
-			copied = append(copied, Field{key: key, value: val})
+			entries = append(entries, attrEntry{key: key, value: val})
 		}
 	}
 
-	return context.WithValue(parent, contextFieldsKey{}, packContextFields(copied))
-}
-
-type fieldSpan struct {
-	entryStart int
-	entryEnd   int
-	keyLen     int
-	jsonStart  int
-	jsonEnd    int
-}
-
-// packContextFields encodes any unencoded fields in place and packs all field
-// representations into shared contiguous text and JSON buffers.
-func packContextFields(fields []Field) *ContextFields {
-	var spanBuf [16]fieldSpan
-	spans := spanBuf[:0]
-	if len(fields) > len(spanBuf) {
-		spans = make([]fieldSpan, 0, len(fields))
-	}
-
-	buf := newBuffer()
-	defer buf.Free()
-
-	for i := range fields {
-		if i > 0 {
-			buf.AppendString(", ")
-		}
-		start := buf.Len()
-		if fields[i].entryText != "" {
-			buf.AppendString(fields[i].entryText)
-		} else {
-			buf.AppendString(fields[i].key)
-			buf.AppendByte('=')
-			buf.AppendAny(fields[i].value)
-		}
-		spans = append(spans, fieldSpan{
-			entryStart: start,
-			entryEnd:   buf.Len(),
-			keyLen:     len(fields[i].key),
-		})
-	}
-	entriesText := buf.String()
-
-	for i := range fields {
-		span := spans[i]
-		entry := entriesText[span.entryStart:span.entryEnd]
-		fields[i].entryText = entry
-		fields[i].key = entry[:span.keyLen]
-		fields[i].textValue = entry[span.keyLen+1:]
-	}
-
-	var valuesText string
-	if len(fields) == 1 {
-		valuesText = fields[0].textValue
-	} else {
-		buf.Reset()
-		for i := range fields {
-			if i > 0 {
-				buf.AppendString(", ")
-			}
-			buf.AppendString(fields[i].textValue)
-		}
-		valuesText = buf.String()
-	}
-
-	buf.Reset()
-	for i := range fields {
-		if i > 0 {
-			buf.AppendByte(',')
-		}
-		start := buf.Len()
-		if fields[i].jsonBytes != nil {
-			buf.Append(fields[i].jsonBytes)
-		} else {
-			appendJSONString(buf, fields[i].key)
-			buf.AppendByte(':')
-			appendJSONAny(buf, fields[i].value)
-		}
-		spans[i].jsonStart = start
-		spans[i].jsonEnd = buf.Len()
-	}
-	jsonBytes := append([]byte(nil), buf.Bytes()...)
-
-	for i := range fields {
-		span := spans[i]
-		fields[i].jsonBytes = jsonBytes[span.jsonStart:span.jsonEnd:span.jsonEnd]
-	}
-
-	return &ContextFields{
-		fields:      fields,
-		valuesText:  valuesText,
-		entriesText: entriesText,
-		jsonBytes:   jsonBytes,
+	return &logCtx{
+		Context: parent,
+		attrs:   Attrs{entries: entries},
 	}
 }
 
-// ContextFieldsFrom returns the contextual log fields attached to ctx, or nil
-// if ctx is nil or carries no fields.
-func ContextFieldsFrom(ctx context.Context) *ContextFields {
+// AttrsFrom returns the contextual log attributes attached to ctx, or nil
+// if ctx is nil or carries no attributes.
+func AttrsFrom(ctx context.Context) *Attrs {
 	if ctx == nil {
 		return nil
 	}
 
-	cf, _ := ctx.Value(contextFieldsKey{}).(*ContextFields)
-	return cf
-}
-
-// appendContextField extends existing's pre-joined snapshots with one new field
-// without re-iterating previous fields.
-func appendContextField(existing *ContextFields, fields []Field, field Field) *ContextFields {
-	buf := newBuffer()
-	defer buf.Free()
-
-	buf.AppendString(existing.valuesText)
-	buf.AppendString(", ")
-	buf.AppendString(field.textValue)
-	valuesText := buf.String()
-
-	buf.Reset()
-	buf.AppendString(existing.entriesText)
-	buf.AppendString(", ")
-	buf.AppendString(field.entryText)
-	entriesText := buf.String()
-
-	jsonBytes := make([]byte, 0, len(existing.jsonBytes)+1+len(field.jsonBytes))
-	jsonBytes = append(jsonBytes, existing.jsonBytes...)
-	jsonBytes = append(jsonBytes, ',')
-	jsonBytes = append(jsonBytes, field.jsonBytes...)
-
-	return &ContextFields{
-		fields:      fields,
-		valuesText:  valuesText,
-		entriesText: entriesText,
-		jsonBytes:   jsonBytes,
-	}
-}
-
-// buildContextFields builds the pre-joined text and JSON snapshots for fields.
-func buildContextFields(fields []Field) *ContextFields {
-	if len(fields) == 1 {
-		f := fields[0]
-		return &ContextFields{
-			fields:      fields,
-			valuesText:  f.textValue,
-			entriesText: f.entryText,
-			jsonBytes:   f.jsonBytes,
-		}
+	if ac, ok := ctx.(*logCtx); ok {
+		return &ac.attrs
 	}
 
-	buf := newBuffer()
-	defer buf.Free()
-
-	for i, f := range fields {
-		if i > 0 {
-			buf.AppendString(", ")
-		}
-		buf.AppendString(f.textValue)
-	}
-	valuesText := buf.String()
-
-	buf.Reset()
-	for i, f := range fields {
-		if i > 0 {
-			buf.AppendString(", ")
-		}
-		buf.AppendString(f.entryText)
-	}
-	entriesText := buf.String()
-
-	jsonLen := len(fields) - 1
-	for _, f := range fields {
-		jsonLen += len(f.jsonBytes)
-	}
-	jsonBytes := make([]byte, 0, jsonLen)
-	for i, f := range fields {
-		if i > 0 {
-			jsonBytes = append(jsonBytes, ',')
-		}
-		jsonBytes = append(jsonBytes, f.jsonBytes...)
+	attrs, ok := ctx.Value(attrsContextKey).(*Attrs)
+	if ok {
+		return attrs
 	}
 
-	return &ContextFields{
-		fields:      fields,
-		valuesText:  valuesText,
-		entriesText: entriesText,
-		jsonBytes:   jsonBytes,
-	}
-}
-
-// newField constructs a Field with pre-encoded text and JSON representations.
-func newField(key string, value any) Field {
-	buf := newBuffer()
-	defer buf.Free()
-
-	buf.AppendString(key)
-	buf.AppendByte('=')
-	buf.AppendAny(value)
-	entryText := buf.String()
-
-	buf.Reset()
-	appendJSONString(buf, key)
-	buf.AppendByte(':')
-	appendJSONAny(buf, value)
-	jsonBytes := append([]byte(nil), buf.Bytes()...)
-
-	return Field{
-		key:       entryText[:len(key)],
-		value:     value,
-		textValue: entryText[len(key)+1:],
-		entryText: entryText,
-		jsonBytes: jsonBytes,
-	}
+	return nil
 }

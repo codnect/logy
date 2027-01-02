@@ -268,7 +268,7 @@ func TestLogger_ExpandMessage(t *testing.T) {
 }
 
 func TestLogger_LogMethods(t *testing.T) {
-	ctx := WithValue(context.Background(), "req", "1")
+	ctx := WithAttr(context.Background(), "req", "1")
 
 	testCases := []struct {
 		name      string

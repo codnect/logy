@@ -167,7 +167,7 @@ func TestJSONFormatter_Format(t *testing.T) {
 					"svc":  "api",
 				},
 			},
-			ctx: WithValue(WithValue(context.Background(), "req", "123"), "user", "alice"),
+			ctx: WithAttr(WithAttr(context.Background(), "req", "123"), "user", "alice"),
 			modify: func(r *Record) {
 				r.Error = errors.New("boom")
 				r.StackTrace = "main.run()\n    main.go:10"
@@ -180,7 +180,7 @@ func TestJSONFormatter_Format(t *testing.T) {
 				ExcludedKeys:        []string{TimestampKey, LevelKey, LoggerKey, MessageKey, CallerKey},
 				ExcludedContextKeys: []string{"secret"},
 			},
-			ctx:        WithValue(WithValue(WithValue(context.Background(), "req", "1"), "secret", "x"), "user", "bob"),
+			ctx:        WithAttr(WithAttr(WithAttr(context.Background(), "req", "1"), "secret", "x"), "user", "bob"),
 			wantOutput: `{"context":{"req":"1","user":"bob"}}` + "\n",
 		},
 		{
@@ -189,7 +189,7 @@ func TestJSONFormatter_Format(t *testing.T) {
 				ExcludedKeys:        []string{TimestampKey, LevelKey, LoggerKey, MessageKey, CallerKey},
 				ExcludedContextKeys: []string{"secret"},
 			},
-			ctx:        WithValue(context.Background(), "secret", "x"),
+			ctx:        WithAttr(context.Background(), "secret", "x"),
 			wantOutput: "{}\n",
 		},
 		{
