@@ -112,7 +112,7 @@ func TestPatternFormatter_Format(t *testing.T) {
 		{
 			name:     "context values and entries",
 			opts:     PatternOptions{Pattern: "%x|%x{req}|%x{missing}|%X|%X{user}|%X{missing}"},
-			ctx:      WithValue(WithValue(context.Background(), "req", "r1"), "user", "alice"),
+			ctx:      WithAttr(WithAttr(context.Background(), "req", "r1"), "user", "alice"),
 			wantText: "r1, alice|r1||req=r1, user=alice|user=alice|",
 		},
 		{

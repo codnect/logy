@@ -330,9 +330,9 @@ func (p *PatternFormatter) Format(ctx context.Context, dst []byte, record Record
 
 // appendRecord renders record into buf according to the compiled segments.
 func (p *PatternFormatter) appendRecord(ctx context.Context, buf *buffer, record *Record) {
-	var cf *ContextFields
+	var attrs *Attrs
 	if p.includeContext && ctx != nil {
-		cf = ContextFieldsFrom(ctx)
+		attrs = AttrsFrom(ctx)
 	}
 
 	for _, segment := range p.segments {
@@ -368,19 +368,19 @@ func (p *PatternFormatter) appendRecord(ctx context.Context, buf *buffer, record
 			case segmentStackTrace:
 				appendStackTrace(buf, record.StackTrace)
 			case segmentContextValues:
-				if cf != nil {
+				if attrs != nil {
 					if segment.value == "" {
-						buf.AppendString(cf.valuesText)
-					} else if field, ok := cf.Field(segment.value); ok {
-						buf.AppendString(field.textValue)
+						buf.AppendString(attrs.valuesSnapshot())
+					} else if attr, ok := attrs.Get(segment.value); ok {
+						buf.AppendString(attr.textValue)
 					}
 				}
 			case segmentContextEntries:
-				if cf != nil {
+				if attrs != nil {
 					if segment.value == "" {
-						buf.AppendString(cf.entriesText)
-					} else if field, ok := cf.Field(segment.value); ok {
-						buf.AppendString(field.entryText)
+						buf.AppendString(attrs.entriesSnapshot())
+					} else if attr, ok := attrs.Get(segment.value); ok {
+						buf.AppendString(attr.entryText)
 					}
 				}
 			case segmentCallerFile:
