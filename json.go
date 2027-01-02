@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"sync"
 	"time"
 	"unicode/utf8"
 )
@@ -424,11 +425,22 @@ func appendJSONTimestamp(buf *buffer, timestamp time.Time) {
 
 // appendJSONError writes err as a panic-safe quoted JSON string.
 func appendJSONError(buf *buffer, err error) {
-	errBuf := newBuffer()
-	defer errBuf.Free()
+	defer func() {
+		if r := recover(); r != nil {
+			errBuf := newBuffer()
+			defer errBuf.Free()
+			if isNilPointer(err) {
+				errBuf.AppendString("<nil>")
+			} else {
+				errBuf.AppendString("%!v(PANIC=Error method: ")
+				*errBuf = fmt.Append(*errBuf, r)
+				errBuf.AppendByte(')')
+			}
+			appendJSONString(buf, errBuf.String())
+		}
+	}()
 
-	errBuf.appendError(err)
-	appendJSONString(buf, errBuf.String())
+	appendJSONString(buf, err.Error())
 }
 
 // appendJSONCaller writes caller information as a JSON object.
@@ -654,23 +666,68 @@ func appendJSONAny(buf *buffer, value any) {
 		buf.AppendByte(']')
 	case error:
 		if _, ok := val.(json.Marshaler); ok {
-			if data, err := json.Marshal(val); err == nil {
-				buf.Append(data)
+			if appendJSONEncoded(buf, val) == nil {
 				return
 			}
 		}
 		appendJSONError(buf, val)
 	default:
-		data, err := json.Marshal(val)
-		if err != nil {
+		if appendJSONEncoded(buf, val) != nil {
 			fallback := newBuffer()
 			defer fallback.Free()
 			fallback.AppendAny(val)
 			appendJSONString(buf, fallback.String())
 			return
 		}
-		buf.Append(data)
 	}
+}
+
+// jsonEncodeWriter pairs a pooled json.Encoder with its own reusable buffer.
+type jsonEncodeWriter struct {
+	buf buffer
+	enc *json.Encoder
+}
+
+// Write appends encoded JSON bytes to the writer's internal buffer.
+func (w *jsonEncodeWriter) Write(p []byte) (int, error) {
+	w.buf = append(w.buf, p...)
+	return len(p), nil
+}
+
+// jsonEncoderPool reuses jsonEncodeWriter instances across JSON encodings.
+var jsonEncoderPool = sync.Pool{
+	New: func() any {
+		w := &jsonEncodeWriter{
+			buf: make(buffer, 0, 256),
+		}
+		w.enc = json.NewEncoder(w)
+		w.enc.SetEscapeHTML(false)
+		return w
+	},
+}
+
+// appendJSONEncoded writes value into buf using a pooled json.Encoder.
+func appendJSONEncoded(buf *buffer, value any) error {
+	w := jsonEncoderPool.Get().(*jsonEncodeWriter)
+	w.buf = w.buf[:0]
+	err := w.enc.Encode(value)
+
+	if err == nil {
+		out := w.buf
+		if len(out) > 0 && out[len(out)-1] == '\n' {
+			out = out[:len(out)-1]
+		}
+		buf.Append(out)
+	}
+
+	const maxBufferSize = 16 << 10
+
+	if err == nil && cap(w.buf) <= maxBufferSize {
+		w.buf = w.buf[:0]
+		jsonEncoderPool.Put(w)
+	}
+
+	return err
 }
 
 // appendJSONFloat writes f as a JSON number, or as a quoted string for NaN/Inf.
