@@ -34,9 +34,13 @@ func main() {
 }
 ```
 
+## Benchmarks
+
+Benchmarks comparing Logy with other Go logging libraries are available at [codnect/logy-benchmarks](https://github.com/codnect/logy-benchmarks).
+
 ## Documentation
 
-Read the full documentation at https://go.codnect.io/logy.
+Read the full documentation at [go.codnect.io/logy](https://go.codnect.io/logy).
 
 ## License
 
