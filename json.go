@@ -111,14 +111,8 @@ func DefaultJSONOptions() JSONOptions {
 	return JSONOptions{}
 }
 
-// JSONFormatter renders records as one JSON object per line.
-//
-//	{"timestamp":"...","level":"INFO","logger":"...","message":"..."}
-//
-// Error, stack trace, caller, and context keys appear only when the
-// corresponding information is available. Keys and additional fields are
-// encoded once when the formatter is created. A JSONFormatter is safe for
-// concurrent use.
+// JSONFormatter renders records as one JSON object per line. Optional keys
+// appear only when populated, and the formatter is safe for concurrent use.
 type JSONFormatter struct {
 	// Keys are pre-encoded as `"name":`, or nil when excluded.
 	timestampKey  []byte
@@ -175,6 +169,7 @@ func newJSONFormatter(opts JSONOptions) (*JSONFormatter, error) {
 		if _, ok := known[key]; !ok {
 			return nil, fmt.Errorf("cannot exclude unknown JSON key %q", key)
 		}
+
 		excluded[key] = struct{}{}
 	}
 
@@ -182,9 +177,11 @@ func newJSONFormatter(opts JSONOptions) (*JSONFormatter, error) {
 		if _, ok := known[key]; !ok {
 			return nil, fmt.Errorf("cannot override unknown JSON key %q", key)
 		}
+
 		if name == "" {
 			return nil, fmt.Errorf("empty override for JSON key %q", key)
 		}
+
 		if !utf8.ValidString(name) {
 			return nil, fmt.Errorf("override for JSON key %q contains invalid UTF-8", key)
 		}
@@ -215,9 +212,11 @@ func newJSONFormatter(opts JSONOptions) (*JSONFormatter, error) {
 		if key == "" {
 			return nil, errors.New("empty additional JSON key")
 		}
+
 		if !utf8.ValidString(key) {
 			return nil, fmt.Errorf("additional JSON key %q contains invalid UTF-8", key)
 		}
+
 		if _, ok := used[key]; ok {
 			return nil, fmt.Errorf("duplicate JSON key %q", key)
 		}
@@ -429,6 +428,7 @@ func appendJSONError(buf *buffer, err error) {
 		if r := recover(); r != nil {
 			errBuf := newBuffer()
 			defer errBuf.Free()
+
 			if isNilPointer(err) {
 				errBuf.AppendString("<nil>")
 			} else {
@@ -436,6 +436,7 @@ func appendJSONError(buf *buffer, err error) {
 				*errBuf = fmt.Append(*errBuf, r)
 				errBuf.AppendByte(')')
 			}
+
 			appendJSONString(buf, errBuf.String())
 		}
 	}()

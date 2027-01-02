@@ -73,11 +73,8 @@ func (list handlerList) contains(name string) bool {
 	return false
 }
 
-// Logger writes records to its handlers.
-//
-// Loggers form a hierarchy by name (for example "a/b" is a child of "a").
-// A logger without an explicit level or handlers inherits them from the
-// nearest ancestor that has them.
+// Logger writes records to its handlers. Loggers form a hierarchy by name
+// (for example "a/b" inherits level and handlers from "a").
 type Logger struct {
 	name           string
 	level          atomic.Int32

@@ -113,12 +113,9 @@ type fileHandlerState struct {
 	formatter Formatter
 }
 
-// FileHandler writes records to a file and optionally rotates it by size
-// or time. It is safe for concurrent use and can be reconfigured while
-// logging.
-//
-// A log file and its backups must not be managed by multiple handlers
-// or external rotation processes at the same time.
+// FileHandler writes records to a file with optional size or time rotation.
+// It is safe for concurrent use, though a log file and its backups should not
+// be managed by multiple handlers or external processes simultaneously.
 type FileHandler struct {
 	state atomic.Pointer[fileHandlerState]
 
@@ -157,11 +154,8 @@ func NewFileHandler(opts FileOptions) *FileHandler {
 	return handler
 }
 
-// Configure applies opts. If validation fails or a new file cannot
-// be opened, the previous configuration remains active.
-//
-// Disabling the handler closes its current file. Rotation may modify
-// existing backup files before an error is returned.
+// Configure validates and applies opts, keeping the previous configuration on
+// error. Disabling the handler closes its current file.
 func (f *FileHandler) Configure(opts FileOptions) error {
 	if err := f.configure(opts); err != nil {
 		return fmt.Errorf("logy: %w", err)
