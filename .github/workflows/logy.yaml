@@ -30,7 +30,7 @@ jobs:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         with:
           args: >
-            -Dsonar.projectKey=codnect_logy
+            -Dsonar.projectKey=logy
             -Dsonar.organization=codnect
             -Dsonar.host.url=https://sonarcloud.io
             -Dsonar.sources=.
