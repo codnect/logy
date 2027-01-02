@@ -1,8 +1,10 @@
+<img width="150" height="150" alt="logy-logo" src="https://go.codnect.io/logy-logo.png" />
+
 # Logy
 
 Logy is a fast, zero-dependency, and configurable logger for Go applications.
 It supports hierarchical loggers, flexible handlers, text and JSON output,
-contextual fields, and standard library integration.
+contextual attributes, and standard library integration.
 
 ## Installation
 
