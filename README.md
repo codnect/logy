@@ -1,6 +1,11 @@
-<img width="150" height="150" alt="logy-logo" src="https://go.codnect.io/logy-logo.png" />
+<img width="130" height="150" alt="logy-logo" src="https://go.codnect.io/logy-logo.png" />
 
 # Logy
+
+[![Run Tests](https://github.com/codnect/logy/actions/workflows/logy.yaml/badge.svg?branch=main)](https://github.com/codnect/logy/actions/workflows/logy.yaml)
+[![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=logy&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=logy)
+[![Coverage](https://sonarcloud.io/api/project_badges/measure?project=logy&metric=coverage)](https://sonarcloud.io/summary/new_code?id=logy)
+[![Go Reference](https://pkg.go.dev/badge/go.codnect.io/logy.svg)](https://pkg.go.dev/go.codnect.io/logy)
 
 Logy is a fast, zero-dependency, and configurable logger for Go applications.
 It supports hierarchical loggers, flexible handlers, text and JSON output,
