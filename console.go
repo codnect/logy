@@ -253,11 +253,19 @@ func (c *ConsoleHandler) Handle(ctx context.Context, record Record) error {
 
 	if !state.lock {
 		_, err = state.writer.Write(output)
-		return err
+		if err != nil {
+			return fmt.Errorf("logy: %w", err)
+		}
+
+		return nil
 	}
 
 	c.mu.Lock()
 	_, err = state.writer.Write(output)
 	c.mu.Unlock()
-	return err
+	if err != nil {
+		return fmt.Errorf("logy: %w", err)
+	}
+
+	return nil
 }

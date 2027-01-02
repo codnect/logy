@@ -51,6 +51,7 @@ func defaultProcessName() string {
 	return filepath.Base(os.Args[0])
 }
 
+// segmentKind identifies the type of a compiled pattern token.
 type segmentKind uint8
 
 const (
@@ -79,10 +80,12 @@ type formatModifier struct {
 	truncateEnd bool
 }
 
+// isZero reports whether no width or truncation modifier is set.
 func (m formatModifier) isZero() bool {
 	return m.minWidth == 0 && m.maxWidth == 0
 }
 
+// patternSegment represents a single compiled token in a pattern format.
 type patternSegment struct {
 	kind      segmentKind
 	value     string
@@ -258,6 +261,8 @@ func parsePattern(pattern string) []patternSegment {
 	return segments
 }
 
+// getPlaceholderName extracts a brace-delimited argument (e.g. "{...}")
+// from the start of s and returns its content and consumed length.
 func getPlaceholderName(s string) (string, int) {
 	if len(s) == 0 || s[0] != '{' {
 		return "", 0
@@ -591,6 +596,8 @@ func applyFormatModifier(buf *buffer, start int, mod formatModifier) {
 	applyFormatModifierASCII(buf, start, mod, ascii)
 }
 
+// applyFormatModifierASCII applies truncation and padding to (*buf)[start:]
+// using the caller-provided ASCII fast-path flag.
 func applyFormatModifierASCII(buf *buffer, start int, mod formatModifier, ascii bool) {
 	runeLen := applyTruncation(buf, start, mod, ascii)
 	if mod.minWidth <= runeLen {

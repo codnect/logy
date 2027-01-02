@@ -55,12 +55,9 @@ type Handler interface {
 	Handle(ctx context.Context, record Record) error
 }
 
-// Register registers a custom handler with a unique name.
-//
-// Names are trimmed; empty names, predefined handler names ("console" and
-// "file"), duplicate names, and nil handlers panic. A registered handler
-// receives records once it is included in Config.Handlers or a package's
-// Handlers via LoadConfig.
+// Register registers a custom handler under a unique name so it can be
+// referenced in Config.Handlers or PackageConfig.Handlers. It panics on empty,
+// reserved ("console", "file"), or duplicate names, or a nil handler.
 func Register(name string, handler Handler) {
 	name = strings.TrimSpace(name)
 	if name == "" {

@@ -84,18 +84,9 @@ func DefaultConfig() *Config {
 }
 
 // LoadConfig validates and applies cfg as the active logging configuration.
-//
-// Zero fields in cfg, Console, and File inherit values from the currently
-// active configuration. When JSON.Enabled or Rotation.Enabled is true, nil or
-// empty sub-fields (JSON slices/maps and Rotation.MaxFileSize) inherit from
-// the current configuration; boolean fields (Enabled, IncludeCaller,
-// RotateOnStart) are applied as provided so they can be disabled explicitly.
-// A nil Handlers slice keeps the current handler list (auto-adding "file" when
-// File.Enabled is true and removing it when File.Enabled is false), while an
-// empty non-nil slice detaches all handlers from the root logger. A nil
-// Package map keeps the current package overrides; an empty non-nil map clears
-// them. If configuring a handler fails, the previous configuration remains
-// active.
+// Zero fields inherit from the current configuration, while non-nil empty
+// Handlers or Package collections clear the active values. If configuring a
+// handler fails, the previous configuration remains active.
 func LoadConfig(cfg *Config) error {
 	if err := loadConfig(cfg); err != nil {
 		return fmt.Errorf("logy: %w", err)

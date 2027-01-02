@@ -174,12 +174,9 @@ func (b *buffer) AppendTimeLayout(t time.Time, layout string) {
 	}
 }
 
-// AppendAny appends v. Common types (strings, byte slices, booleans,
-// integers, floats, time.Time and slices of them) are encoded directly
-// without allocating. Errors, encoding.TextAppender, fmt.Stringer and
-// encoding.TextMarshaler values are written using their method; a panic in
-// it, such as one caused by a nil pointer receiver, is recovered like fmt
-// does. Everything else goes through fmt.
+// AppendAny appends v using allocation-free paths for common primitives and
+// slices, panic-safe calls for error/Stringer/Text interfaces, and fmt
+// formatting for remaining types.
 func (b *buffer) AppendAny(v any) {
 	switch val := v.(type) {
 	case nil:

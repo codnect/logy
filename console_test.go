@@ -488,7 +488,19 @@ func TestConsoleHandler_Handle(t *testing.T) {
 				formatter.On("Format", mock.Anything, mock.Anything, record).
 					Return([]byte("INFO hello\n"), nil).Once()
 			},
-			wantErr: errors.New("write boom"),
+			wantErr: errors.New("logy: write boom"),
+		},
+		{
+			name:      "unlocked writer error",
+			lock:      false,
+			enabled:   true,
+			level:     LevelInfo,
+			writerErr: errors.New("write boom"),
+			preCondition: func(formatter *AnyFormatter) {
+				formatter.On("Format", mock.Anything, mock.Anything, record).
+					Return([]byte("INFO hello\n"), nil).Once()
+			},
+			wantErr: errors.New("logy: write boom"),
 		},
 	}
 

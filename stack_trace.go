@@ -49,11 +49,8 @@ const (
 	stackTraceFull
 )
 
-// captureStacktrace captures a stack trace starting after the specified
-// number of skipped frames.
-//
-// The returned stackTrace is obtained from a pool and should be released
-// using free when it is no longer needed.
+// captureStacktrace captures a pooled stack trace after skipping frames.
+// Callers must release the returned stackTrace with free.
 func captureStacktrace(skip int, depth stacktraceDepth) *stackTrace {
 	stack := stackTracePool.Get().(*stackTrace)
 

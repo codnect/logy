@@ -32,6 +32,7 @@ import (
 
 const maxSlogCallerCacheSize = 4096
 
+// cachedCaller holds the resolved frame and logger for a slog call site PC.
 type cachedCaller struct {
 	frame  runtime.Frame
 	logger *Logger
